@@ -153,33 +153,47 @@ async function send(message, fromVoice = false) {
   let reply, trace;
   const thinking = append(el("div", "Let me check…", "bubble"));
   try {
-    await lines(await api("chat", { message }), (line) => {
-      const e = JSON.parse(line);
-      if (e.tool) {
-        if (!trace) {
-          trace = el("details", "");
-          trace.append(el("summary", "View Genie’s steps"));
-          thinking.before(trace);
+    await lines(
+      await api("chat", { message, gemini: $("ai").checked }),
+      (line) => {
+        const e = JSON.parse(line);
+        if (e.engine) {
+          thinking.before(el("small", e.engine));
+          return;
         }
-        trace.append(
-          el(
-            "div",
-            "↳ " + e.tool.replaceAll("_", " ") + " " + JSON.stringify(e.args),
-          ),
-        );
-        return;
-      }
-      if (!reply) {
-        reply = thinking;
-        reply.textContent = "";
-      }
-      reply.textContent += e.token;
-      $("thread").scrollTop = $("thread").scrollHeight;
-    });
+        if (e.tool) {
+          if (!trace) {
+            trace = el("details", "");
+            trace.append(el("summary", "View Genie’s steps"));
+            thinking.before(trace);
+          }
+          trace.append(
+            el(
+              "div",
+              "↳ " + e.tool.replaceAll("_", " ") + " " + JSON.stringify(e.args),
+            ),
+          );
+          return;
+        }
+        if (!reply) {
+          reply = thinking;
+          reply.textContent = "";
+        }
+        reply.textContent += e.token;
+        $("thread").scrollTop = $("thread").scrollHeight;
+      },
+    );
     if (!reply) throw Error("No response. Please try again.");
     const answer = reply.textContent.trim();
     const preview = /Say yes/i.test(answer);
     controls = append(el("div", "", "controls"));
+    if (answer.endsWith("first or second?"))
+      controls.append(
+        action("First", () => send("first")),
+        action("Second", () => send("second")),
+      );
+    if (answer.endsWith("add it to your cart?"))
+      controls.append(action("Add to cart", () => send("add it")));
     if (preview)
       controls.append(
         action(
@@ -194,7 +208,13 @@ async function send(message, fromVoice = false) {
       controls.append(action("Read aloud", () => voice.replay(answer)));
     $("thread").scrollTop = $("thread").scrollHeight;
     await refresh();
-    if (fromVoice) voice.reply(answer, preview || answer.endsWith("?"));
+    if (fromVoice)
+      voice.reply(
+        answer,
+        preview ||
+          answer.endsWith("?") ||
+          ($("ai").checked && !answer.startsWith("Order placed")),
+      );
   } catch (e) {
     if (!reply) thinking.remove();
     interrupt();
@@ -313,6 +333,12 @@ $("login").onsubmit = async (e) => {
     $("error").textContent = e.message;
   }
 };
+fetch("/api/features")
+  .then((r) => r.json())
+  .then((features) => {
+    $("aiLabel").hidden = !features.gemini;
+  })
+  .catch(() => {});
 try {
   if (!token)
     token = localStorage.token = (

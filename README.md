@@ -6,6 +6,12 @@ Chat to build a simulated food delivery order across six Indian cities. Genie an
 
 ## Run locally
 
+### Optional Gemini recommendations
+
+Use a dedicated Google AI Studio project on the Free tier with billing disabled. Set the server secrets `GEMINI_API_KEY` and `GEMINI_FREE_ONLY=1` only after verifying the project has no billing account. The flag records that operator check. It cannot detect later billing changes. Leave either setting unset to disable Gemini. Never commit a key. See [Gemini pricing and data use](https://ai.google.dev/gemini-api/docs/pricing).
+
+Turn on Gemini suggestions in the chat, tap Talk to Genie and try “What would you recommend for a light lunch under 300?” Say “first” or “second” to build the cart, then confirm the preview separately. Text, up to three recent recommendation exchanges, cart dish IDs and a filtered menu are shared with Google when enabled. Free services may use prompts for product improvement. Avoid personal information. Voice recognition and speech playback still use browser services. Basic ordering works without a key and when the free quota runs out.
+
 Use Node 24.13 or newer in the 24 series. No model keys or database setup required.
 
 ```sh

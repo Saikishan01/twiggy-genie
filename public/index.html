@@ -39,7 +39,8 @@
             </div>
             <h1>Hi, I’m <em>Genie!</em></h1>
             <p>
-              What would you like to order? Talk to me or type a dish and your budget.
+              What would you like to order? Talk to me or type a dish and your
+              budget.
             </p>
             <div class="prompts">
               <button data-msg="Something spicy under ₹300 in 30 minutes">
@@ -57,9 +58,17 @@
             </div>
           </div>
         </div>
+        <label id="aiLabel" hidden
+          ><input type="checkbox" id="ai" /> Gemini suggestions · Share text and
+          menu choices with Google. Avoid private details.</label
+        >
         <div id="voicePanel">
-          <button id="talk" type="button" aria-pressed="false">Talk to Genie</button>
-          <span id="voiceStatus" role="status">I’ll speak back and listen for your reply.</span>
+          <button id="talk" type="button" aria-pressed="false">
+            Talk to Genie
+          </button>
+          <span id="voiceStatus" role="status"
+            >I’ll speak back and listen for your reply.</span
+          >
         </div>
         <form id="composer">
           <input

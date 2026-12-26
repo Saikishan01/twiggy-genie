@@ -8,7 +8,7 @@ import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { profile, run, tools, check } from "./commerce.js";
-import { respond } from "./genie.js";
+import { enabled, plan, converse } from "./gemini.js";
 const app = express();
 const db = await openStore();
 const changes = new EventEmitter();
@@ -46,6 +46,9 @@ app.use((req, res, next) => {
 app.use(express.static("public"), express.json({ limit: "32kb" }));
 // Liveness checks must not prevent idle Postgres compute from sleeping.
 app.get("/health", (_, res) => res.json({ ok: true, storage: db.kind }));
+app.get("/api/features", (_, res) =>
+  res.set("Cache-Control", "no-store").json({ gemini: enabled() }),
+);
 app.use((req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
@@ -109,6 +112,8 @@ app.put("/api/profile", async (req, res) =>
         preview: null,
         pending: null,
         constraints: {},
+        dialogue: [],
+        offer: null,
       });
       return p;
     }),
@@ -126,6 +131,8 @@ app.get("/api/state", async (req, res) =>
 function invoke(id, name, args) {
   return transact(id, (u) => {
     const result = run(u, name, args);
+    if (["add_to_cart", "place_order", "preview_order"].includes(name))
+      u.offer = null;
     if (
       name === "place_order" ||
       (name === "add_to_cart" && !result.cart.items.length)
@@ -183,34 +190,55 @@ app.all("/mcp", (_, res) => res.set("Allow", "POST").sendStatus(405));
 app.post("/api/reset", async (req, res) => {
   await transact(req.uid, (u) => {
     u.pending = u.preview = null;
+    u.dialogue = [];
+    u.offer = null;
   });
   res.json({ ok: true });
 });
-app.post("/api/chat", async (req, res) => {
-  const text = z.string().trim().min(1).max(600).parse(req.body.message);
-  res.type("application/x-ndjson");
-  const emit = (data) => res.write(JSON.stringify(data) + "\n");
-  let reply;
-  try {
-    const trace = [];
-    reply = await transact(req.uid, (u) => {
-      const answer = respond(u, text, (event) => trace.push(event));
-      if (!Object.keys(u.lines).length) u.constraints = {};
-      return answer;
-    });
-    trace.forEach(emit);
-  } catch (e) {
-    reply = message(e);
-    await transact(req.uid, (u) => {
-      u.pending = u.preview = null;
-    });
-  }
-  for (const token of reply.match(/\S+\s*/g)) {
-    emit({ token });
-    if (!process.env.FAST) await new Promise((r) => setTimeout(r, 24));
-  }
-  res.end();
-});
+app.post(
+  "/api/chat",
+  rateLimit({ limit: 40, windowMs: 60000 }),
+  async (req, res) => {
+    const text = z.string().trim().min(1).max(600).parse(req.body.message);
+    res.type("application/x-ndjson");
+    const emit = (data) => res.write(JSON.stringify(data) + "\n");
+    let reply;
+    try {
+      const trace = [];
+      let proposal = null;
+      if (req.body.gemini === true && enabled()) {
+        try {
+          proposal = await plan(await db.read(req.uid), text);
+        } catch {
+          emit({ engine: "Basic mode · Gemini unavailable" });
+        }
+      }
+      reply = await transact(req.uid, (u) => {
+        if (req.body.gemini !== true) u.dialogue = [];
+        const answer = converse(
+          u,
+          text,
+          (event) => trace.push(event),
+          proposal,
+        );
+        if (!Object.keys(u.lines).length) u.constraints = {};
+        return answer;
+      });
+      if (proposal) emit({ engine: "Gemini · menu suggestions" });
+      trace.forEach(emit);
+    } catch (e) {
+      reply = message(e);
+      await transact(req.uid, (u) => {
+        u.pending = u.preview = null;
+      });
+    }
+    for (const token of reply.match(/\S+\s*/g)) {
+      emit({ token });
+      if (!process.env.FAST) await new Promise((r) => setTimeout(r, 24));
+    }
+    res.end();
+  },
+);
 app.get("/api/events", (req, res) => {
   res.type("text/event-stream");
   res.flushHeaders();

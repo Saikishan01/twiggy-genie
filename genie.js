@@ -1,6 +1,6 @@
 import { run, minimumPrice } from "./commerce.js";
 const count = { one: 1, two: 2, three: 3, four: 4, five: 5, ek: 1, do: 2 };
-export function respond(u, input, emit) {
+export function respond(u, input, emit, explore = false) {
   const call = (name, args = {}) => {
     emit({ tool: name, args });
     return run(u, name, args);
@@ -46,7 +46,10 @@ export function respond(u, input, emit) {
   }
   u.pending = null;
   u.preview = null;
-  if (/^(hi|hello|hey|namaste|help|what can you do)( genie)?$/.test(t))
+  if (
+    !explore &&
+    /^(hi|hello|hey|namaste|help|what can you do)( genie)?$/.test(t)
+  )
     return "Hi, I’m Genie! I can find food, change your cart and track a demo order. Try “something spicy under 300 rupees”. What would you like?";
   if (/^(no|stop|nah|nahi)$/.test(t))
     return "Okay, I’ll leave the cart as it is.";
@@ -161,6 +164,7 @@ export function respond(u, input, emit) {
     ? u.orders.find((o) => o.status !== "CANCELLED")?.cart.items[0]
     : null;
   if (
+    !explore &&
     !edit &&
     !usual &&
     !from &&
@@ -214,6 +218,7 @@ export function respond(u, input, emit) {
       ? a.price - b.price
       : b.rating - a.rating || a.eta_minutes - b.eta_minutes,
   );
+  if (explore) return { candidates, filters: f, limit, quantity: q };
   if (!candidates.length)
     return "I can’t find a matching option within your diet, allergy, availability and budget limits. Want to try another dish?";
   const d = candidates[0];

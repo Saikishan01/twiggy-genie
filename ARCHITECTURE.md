@@ -18,6 +18,9 @@ A preview mints a random, user-bound UUID with a five-minute lifetime. New previ
 
 ## Genie and simulation
 
-POST /api/chat emits NDJSON tool calls and text fragments. A deterministic parser recognizes common dish names, cuisines, quantity, spice, time and budget terms. It asks one question for vague prompts or unclear edit targets. It ranks eligible results by rating then ETA and previews the chosen cart. Only an affirmative turn with a pending preview invokes placement. The parser has limited vocabulary and can miss nuanced exclusions. Save important constraints in the profile. There is no general-purpose LLM or payment integration.
+With optional Gemini suggestions enabled, the server builds a filtered menu on a snapshot, then requests JSON from Gemini 3.1 Flash-Lite outside database transactions. The model can rank dishes or answer questions. Returned IDs, quantity, restrictions, budget and the current state are checked before saving an offer. Choosing a dish generates a new preview. The model cannot call checkout. Normal commands and explicit approval stay in the deterministic dispatcher. Gemini tests use a mocked provider and the 40-intent evaluation uses basic mode.
+
+POST /api/chat emits NDJSON tool calls and text fragments. A deterministic parser recognizes common dish names, cuisines, quantity, spice, time and budget terms. It asks one question for vague prompts or unclear edit targets. It ranks eligible results by rating then ETA and previews the chosen cart. Only an affirmative turn with a pending preview invokes placement. The parser has limited vocabulary and can miss nuanced exclusions. Save important constraints in the profile. No payment is collected.
 
 GET /api/events streams status via SSE. The simulator computes elapsed time from order creation, moving through PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED at 15-second intervals. This accelerated clock is independent of the menu ETA. Cancellation is terminal and allowed before preparation. No background worker is required.
+
