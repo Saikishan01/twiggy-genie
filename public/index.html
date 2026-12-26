@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Twiggy · Genie</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><strong><i>✦</i> twiggy</strong><button id="locationBtn">⌖ Bengaluru</button><span class="space"></span><button id="account">Sign in</button><button id="prefs">Preferences</button></header>
+<main>
+<section>
+<div class="bar"><b>✦ &nbsp; Genie</b><small>● &nbsp; Online</small><button id="fresh">＋ New chat</button></div>
+<div id="thread" aria-live="polite">
+<div id="welcome"><div class="mascot"><svg width="100" height="85" viewBox="0 0 100 85" fill="none"><path d="M14 40Q14 11 49 11Q85 11 85 40V65Q85 78 72 72L62 67Q51 82 39 67L28 73Q14 80 14 65Z" fill="#ff6234"/><g stroke="#271f1d" stroke-width="5" stroke-linecap="round"><path d="M38 36v6m24-6v6"/><path d="M44 50q6 7 12 0" stroke-width="3"/></g><path d="M85 0Q86 12 98 13Q86 14 85 26Q84 14 72 13Q84 12 85 0" fill="#f4ac16"/></svg></div>
+<h1>What are you <em>craving?</em></h1><p>Tell me your mood, budget or a dish. I’ll find a match nearby.</p>
+<div class="prompts">
+<button data-msg="Something spicy under ₹300 in 30 minutes"><span>🌶️</span>Spicy under ₹300</button>
+<button data-msg="A light healthy lunch"><span>🥗</span>Light lunch</button>
+<button data-msg="Order masala dosa"><span>🥘</span>Masala dosa</button>
+<button data-msg="A dessert under ₹150"><span>🍨</span>Something sweet</button>
+</div></div></div>
+<form id="composer"><input id="ask" aria-label="Message Genie" placeholder="Ask Genie for food…" maxlength="600" required autocomplete="off"><button type="button" id="voice" aria-label="Voice order"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v4"/></svg></button><button class="primary" id="send" aria-label="Send">↑</button></form>
+<footer>Genie will always ask before placing your order.</footer></section>
+<aside>
+<article><div class="bar"><b>Your cart</b><small id="count">0 items</small></div><div id="cart"></div></article>
+<article id="tracking" hidden></article>
+<article><div class="bar"><b>Order preferences</b><button id="edit">Edit</button></div><div id="summary"></div></article>
+<p class="note">Demo orders only · No payment required</p>
+</aside></main>
+<dialog id="dialog"><button id="close">×</button>
+<form id="settings"><h2>Order preferences</h2>
+<label>City<select name="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Pune</option><option>Chennai</option><option>Hyderabad</option></select></label>
+<label>Delivery address<input name="address" required maxlength="180"></label>
+<div class="pair"><label>Latitude<input type="number" step="any" name="lat" placeholder="City centre"></label><label>Longitude<input type="number" step="any" name="lng" placeholder="City centre"></label></div>
+<div class="pair"><label>Diet<select name="diet"><option value="veg">Vegetarian</option><option value="nonveg">Non-veg</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option></select></label><label>Budget (₹)<input type="number" name="budget" min="1" max="1000000" required></label></div>
+<label>Exclude allergens</label><div id="allergies"></div><p>Saving clears your cart. ETA uses the city centre unless you provide both coordinates.</p><button class="primary">Save preferences</button></form>
+<form id="login"><h2>Your Twiggy account</h2><label>Email<input type="email" name="email" required></label><label>Password<input name="password" type="password" minlength="8" required></label><button class="primary" value="login">Sign in</button><button value="signup">Create account with current preferences</button></form>
+<p id="error"></p></dialog><script src="app.js" type="module"></script></body></html>
