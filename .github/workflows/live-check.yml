@@ -4,8 +4,7 @@ on:
   workflow_dispatch:
   schedule:
     # UTC. Avoid the top of the hour and leave room for scheduler delays.
-    - cron: "3-59/6 * 26-31 12 *"
-    - cron: "3-59/6 * * 1 *"
+    - cron: "5,11,17,23,29,35,41,47,53,59 * * 1,12 *"
 
 permissions: {}
 
@@ -20,9 +19,11 @@ jobs:
       - name: Test the public health endpoint and MCP authentication
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == schedule && $(date -u +%Y%m%d) -gt 20270131 ]]; then
+          today=$(date -u +%Y%m%d)
+          if [[ "$GITHUB_EVENT_NAME" == schedule && ( $today -lt 20261226 || $today -gt 20270131 ) ]]; then
             exit 0
           fi
+          echo "Trigger: $GITHUB_EVENT_NAME at $(date -u --iso-8601=seconds)"
           for attempt in 1 2 3; do
             if curl -fsS --connect-timeout 10 --max-time 55 "$BASE/health" | jq -e '.ok == true' >/dev/null &&
                [[ $(curl -sS --connect-timeout 10 --max-time 12 -o auth.json -w '%{http_code}' "$BASE/mcp") == 401 ]] &&
