@@ -1,6 +1,7 @@
 import express from "express";
 import { rateLimit } from "express-rate-limit";
-import { DatabaseSync } from "node:sqlite";
+import { openStore } from "./storage.js";
+import { EventEmitter } from "node:events";
 import { randomBytes, createHash, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -8,34 +9,27 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { profile, run, tools, check } from "./commerce.js";
 import { respond } from "./genie.js";
-const app = express(),
-  db = new DatabaseSync(process.env.DB_PATH || "twiggy.db");
-db.exec(
-  "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,salt TEXT,password BLOB,state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid INTEGER REFERENCES users(id),expires INTEGER)",
-);
+const app = express();
+const db = await openStore();
+const changes = new EventEmitter();
 const random = () => randomBytes(32).toString("hex");
 const digest = (t) => createHash("sha256").update(t).digest("hex");
 const fresh = (profile) => ({ profile, lines: {}, orders: [] });
-const insert = (p, email = null, salt = null, pass = null) =>
-  db
-    .prepare("INSERT INTO users(email,salt,password,state) VALUES(?,?,?,?)")
-    .run(email, salt, pass, JSON.stringify(fresh(p))).lastInsertRowid;
-function issue(res, id) {
+async function issue(res, id) {
   const token = random();
-  db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(
-    digest(token),
-    id,
-    Date.now() + 86400000 * 7,
-  );
+  await db.saveSession(digest(token), id, Date.now() + 86400000 * 7);
   res.json({ token });
 }
-// All state transitions complete synchronously on one Node event loop.
-function transact(id, fn) {
-  const u = JSON.parse(
-    db.prepare("SELECT state FROM users WHERE id=?").get(id).state,
-  );
-  const result = fn(u);
-  db.prepare("UPDATE users SET state=? WHERE id=?").run(JSON.stringify(u), id);
+async function transact(id, fn) {
+  let changed = false;
+  const result = await db.transact(id, (u) => {
+    const before = u.orders[0];
+    const status = before?.status;
+    const value = fn(u);
+    changed = before !== u.orders[0] || status !== u.orders[0]?.status;
+    return value;
+  });
+  if (changed) changes.emit("order:" + id);
   return result;
 }
 app.disable("x-powered-by");
@@ -50,7 +44,8 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.static("public"), express.json({ limit: "32kb" }));
-app.get("/health", (_, res) => res.json({ ok: true }));
+// Liveness checks must not prevent idle Postgres compute from sleeping.
+app.get("/health", (_, res) => res.json({ ok: true, storage: db.kind }));
 app.use((req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
@@ -58,7 +53,8 @@ app.use((req, res, next) => {
 app.post(
   "/api/eval/token",
   rateLimit({ limit: 300, windowMs: 60000 }),
-  (req, res) => issue(res, insert(profile.parse(req.body))),
+  async (req, res) =>
+    issue(res, await db.insert(fresh(profile.parse(req.body)))),
 );
 app.post(
   ["/api/signup", "/api/login"],
@@ -70,40 +66,43 @@ app.post(
         password: z.string().min(8).max(128),
       })
       .parse(req.body);
-    const row = db
-      .prepare("SELECT id,salt,password FROM users WHERE email=?")
-      .get(email);
+    const row = await db.account(email);
     const salt = row?.salt ?? random(),
       pass = await promisify(scrypt)(password, salt, 64);
     if (req.path.endsWith("signup")) {
       check(!row, "Email already registered");
-      issue(res, insert(profile.parse(req.body), email, salt, pass));
+      await issue(
+        res,
+        await db.insert(fresh(profile.parse(req.body)), email, salt, pass),
+      );
     } else {
       check(
         row && timingSafeEqual(pass, row.password),
         "Incorrect credentials",
       );
-      issue(res, row.id);
+      await issue(res, row.id);
     }
   },
 );
-app.use((req, res, next) => {
-  req.hash = digest(
-    req.get("authorization")?.match(/^Bearer (.+)$/i)?.[1] ?? "",
-  );
-  req.uid = db
-    .prepare("SELECT uid FROM sessions WHERE hash=? AND expires>?")
-    .get(req.hash, Date.now())?.uid;
-  if (!req.uid) return res.status(401).json({ error: "Bearer token required" });
+app.use(async (req, res, next) => {
+  const token = req
+    .get("authorization")
+    ?.match(/^Bearer ([0-9a-f]{64})$/i)?.[1];
+  req.hash = token && digest(token);
+  const session = token && (await db.session(req.hash));
+  if (!session) return res.status(401).json({ error: "Bearer token required" });
+  req.uid = session.uid;
+  req.expires = Number(session.expires);
   next();
 });
-app.post("/api/logout", (req, res) => {
-  db.prepare("DELETE FROM sessions WHERE hash=?").run(req.hash);
+app.post("/api/logout", async (req, res) => {
+  await db.revoke(req.hash);
+  changes.emit("logout:" + req.hash);
   res.sendStatus(204);
 });
-app.put("/api/profile", (req, res) =>
+app.put("/api/profile", async (req, res) =>
   res.json(
-    transact(req.uid, (u) => {
+    await transact(req.uid, (u) => {
       const p = profile.parse(req.body);
       Object.assign(u, fresh(p), {
         orders: u.orders,
@@ -115,9 +114,9 @@ app.put("/api/profile", (req, res) =>
     }),
   ),
 );
-app.get("/api/state", (req, res) =>
+app.get("/api/state", async (req, res) =>
   res.json(
-    transact(req.uid, (u) => ({
+    await transact(req.uid, (u) => ({
       profile: u.profile,
       ...run(u, "view_cart"),
       order: u.orders.length ? run(u, "track_order").order : null,
@@ -135,8 +134,8 @@ function invoke(id, name, args) {
     return result;
   });
 }
-app.post("/api/tools/:name", (req, res) =>
-  res.json(invoke(req.uid, req.params.name, req.body)),
+app.post("/api/tools/:name", async (req, res) =>
+  res.json(await invoke(req.uid, req.params.name, req.body)),
 );
 const message = (e) =>
   e instanceof z.ZodError
@@ -158,7 +157,7 @@ app.post("/mcp", async (req, res) => {
       },
       async (args) => {
         try {
-          const result = invoke(req.uid, name, args);
+          const result = await invoke(req.uid, name, args);
           return {
             content: [{ type: "text", text: JSON.stringify(result) }],
             structuredContent: result,
@@ -181,8 +180,8 @@ app.post("/mcp", async (req, res) => {
   await transport.handleRequest(req, res, req.body);
 });
 app.all("/mcp", (_, res) => res.set("Allow", "POST").sendStatus(405));
-app.post("/api/reset", (req, res) => {
-  transact(req.uid, (u) => {
+app.post("/api/reset", async (req, res) => {
+  await transact(req.uid, (u) => {
     u.pending = u.preview = null;
   });
   res.json({ ok: true });
@@ -193,14 +192,16 @@ app.post("/api/chat", async (req, res) => {
   const emit = (data) => res.write(JSON.stringify(data) + "\n");
   let reply;
   try {
-    reply = transact(req.uid, (u) => {
-      const answer = respond(u, text, emit);
+    const trace = [];
+    reply = await transact(req.uid, (u) => {
+      const answer = respond(u, text, (event) => trace.push(event));
       if (!Object.keys(u.lines).length) u.constraints = {};
       return answer;
     });
+    trace.forEach(emit);
   } catch (e) {
     reply = message(e);
-    transact(req.uid, (u) => {
+    await transact(req.uid, (u) => {
       u.pending = u.preview = null;
     });
   }
@@ -214,20 +215,44 @@ app.get("/api/events", (req, res) => {
   res.type("text/event-stream");
   res.flushHeaders();
   let last = "";
-  const timer = setInterval(() => {
-    const u = JSON.parse(
-      db.prepare("SELECT state FROM users WHERE id=?").get(req.uid).state,
-    );
-    if (!u.orders.length) return res.write(": ping\n\n");
-    const order = run(u, "track_order").order;
+  let current,
+    revision = 0;
+  const end = () => res.end();
+  const tick = () => {
+    if (res.destroyed || res.writableEnded) return;
+    if (Date.now() >= req.expires) return end();
+    if (!current?.orders.length) return res.write(": ping\n\n");
+    const order = run(current, "track_order").order;
     if (last !== order.order_id + order.status) {
       last = order.order_id + order.status;
       res.write("data: " + JSON.stringify(order) + "\n\n");
     } else res.write(": ping\n\n");
-  }, 2500);
-  res.on("close", () => clearInterval(timer));
+  };
+  // A single Render process handles the stream. Only refresh from Postgres
+  // on connection and committed order changes, never on every heartbeat.
+  const refresh = async () => {
+    const request = ++revision;
+    try {
+      const state = await db.read(req.uid);
+      if (revision !== request) return;
+      current = state;
+      tick();
+    } catch {
+      end();
+    }
+  };
+  const timer = setInterval(tick, 2500);
+  changes.on("order:" + req.uid, refresh);
+  changes.on("logout:" + req.hash, end);
+  res.on("close", () => {
+    clearInterval(timer);
+    changes.off("order:" + req.uid, refresh);
+    changes.off("logout:" + req.hash, end);
+  });
+  refresh();
 });
 app.use((err, req, res, next) => res.status(400).json({ error: message(err) }));
 export const server = app.listen(Number(process.env.PORT ?? 3000), () =>
   console.log("Twiggy on port", server.address().port),
 );
+server.once("close", () => db.close());

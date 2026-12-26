@@ -1,5 +1,7 @@
 # Twiggy Genie
 
+[Live demo](https://twiggy-genie-saikishan01.onrender.com) · [Health](https://twiggy-genie-saikishan01.onrender.com/health) · [Live checks](https://github.com/Saikishan01/twiggy-genie/actions/workflows/live-check.yml)
+
 Chat to build a simulated food delivery order across six Indian cities. Genie and external MCP clients use the same eight typed tools. The supplied seed contains 120 restaurants and 3,000 dishes. No payment or real delivery occurs.
 
 ## Run locally
@@ -56,12 +58,24 @@ The separate npm test suite uses the official SDK client over HTTP and checks sc
 
 ## Deployment
 
-[Deploy this repository on Render](https://render.com/deploy?repo=https://github.com/Saikishan01/twiggy-genie) using the included Docker blueprint. Use one replica. Check /health and run the token and Inspector steps against the public URL. The free demo configuration can sleep and uses ephemeral storage. Redeployments and restarts can erase accounts and carts. For durable use mount a persistent disk at /data with write access for the node user or migrate state to a managed database. Continuous availability through judging requires an appropriate hosting plan.
+[Deploy this repository on Render](https://render.com/deploy?repo=https://github.com/Saikishan01/twiggy-genie) using the included free Docker blueprint. Use one replica. Use the public origin as the base URL for the token endpoint and append `/mcp` for the Streamable HTTP server.
+
+### Durable storage
+
+1. Create a dedicated database on the [Neon Free plan](https://neon.com/pricing). Select the closest available region to your web service and leave idle suspension enabled.
+2. In the Render service environment, set `DATABASE_URL` to the private pooled PostgreSQL connection string and `REQUIRE_POSTGRES` to `1`. Keep the URL out of Git, logs and chat. Deploy the latest commit. The service initializes its tables automatically and fails startup if the required database is missing or unreachable.
+3. Check that `/health` reports `"storage":"postgres"`. Create a test user, add a cart item, restart the web service, then call `view_cart` with the same token to verify persistence. The liveness route does not query Postgres.
+
+Without these settings, the app uses SQLite. [Free Render web services](https://render.com/docs/free) lose local files on spin-down, restart and redeploy. Switching databases starts a new store and does not import earlier SQLite rows. Sessions expire after seven days. Use a registered account to sign back in. Tests default to isolated SQLite and only use PostgreSQL when `TEST_DATABASE_URL` points to a separate disposable database.
+
+### Monitoring
+
+This public repository schedules a check every six minutes through January 31, 2027 UTC. The workflow validates the health response and a 401 for anonymous MCP access, without creating users or touching Postgres. [Schedules can be delayed](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule), so occasional cold starts are possible. [Render provides 750 free hours per workspace per month](https://render.com/articles/do-render-apps-sleep-or-have-cold-starts). One service running for all of January consumes 744 hours. Avoid sharing that allowance with another active service.
 
 See [architecture and limitations](ARCHITECTURE.md).
 
 ## Three-line submission
 
 Twiggy Genie builds a food order from chat, respects saved diet, allergy and budget limits, and asks before checkout.  
-Node, SQLite and eight authenticated MCP tools power the web chat, voice input, live cart and order tracking.  
+Node and eight authenticated MCP tools power the web chat, voice input, live cart and order tracking.
 Next I’d improve language coverage and suggest safe alternatives when a city lacks the requested dish.

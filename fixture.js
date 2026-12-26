@@ -1,4 +1,9 @@
 process.env.DB_PATH = ":memory:";
+// Never write fixture data to the application's actual database.
+delete process.env.DATABASE_URL;
+delete process.env.REQUIRE_POSTGRES;
+if (process.env.TEST_DATABASE_URL)
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.PORT = "0";
 process.env.FAST = "1";
 const { server } = await import("./server.js");

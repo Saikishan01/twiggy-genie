@@ -63,7 +63,13 @@ try {
   await a("add_to_cart", { dish_id: "D0001" });
   await a("place_order", firstArgs(first), true);
   const next = await a("preview_order");
-  const { order } = await a("place_order", firstArgs(next));
+  const attempts = await Promise.all(
+    [0, 1].map(() =>
+      clients[0].callTool({ name: "place_order", arguments: firstArgs(next) }),
+    ),
+  );
+  assert.equal(attempts.filter((r) => !r.isError).length, 1);
+  const { order } = attempts.find((r) => !r.isError).structuredContent;
   await a("place_order", firstArgs(next), true);
   await b("track_order", { order_id: order.order_id }, true);
   assert.equal((await a("cancel_order")).order.status, "CANCELLED");
@@ -95,8 +101,34 @@ try {
   const state = await api("state", undefined, token);
   assert.equal(state.cart.items[0].quantity, 2);
   assert(state.cart.items[0].spice_level < 4);
-  await chat("yes");
-  assert((await api("state", undefined, token)).order);
+  const stream = await fetch(url + "/api/events", {
+    headers: { Authorization: "Bearer " + token },
+    signal: AbortSignal.timeout(10000),
+  });
+  const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    const nextStatus = async () => {
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        assert(!done);
+        buffer += value;
+        const event = buffer.match(/^data: (.+)\n/m);
+        if (event) return JSON.parse(event[1]);
+      }
+    };
+    await chat("yes");
+    const placed = await nextStatus();
+    assert.equal(placed.status, "PLACED");
+    assert.equal(
+      (await api("state", undefined, token)).order.order_id,
+      placed.order_id,
+    );
+    await chat("cancel order");
+    assert.equal((await nextStatus()).status, "CANCELLED");
+  } finally {
+    await reader.cancel();
+  }
   console.log("MCP and chat checks passed");
 } finally {
   await Promise.all(clients.map((c) => c.close()));
