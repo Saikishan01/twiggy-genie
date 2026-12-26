@@ -363,3 +363,75 @@ input[type="checkbox"] {
     height: 54px;
   }
 }
+#voicePanel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 24px;
+  color: #63554e;
+  font-size: 13px;
+}
+#talk {
+  background: #fff0e8;
+  color: #ac3611;
+  flex-shrink: 0;
+  padding: 10px 14px;
+}
+#talk::before {
+  content: "✦ ";
+  font-size: 15px;
+}
+#talk[aria-pressed="true"] {
+  background: #302420;
+  color: white;
+}
+#voice[aria-pressed="true"] {
+  background: #ffddd1;
+  color: #9a2400;
+}
+.bubble:not(.mine)::before {
+  content: "✦ Genie";
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: #b23d14;
+  margin-bottom: 5px;
+}
+#thread .controls {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.controls button {
+  background: #fff0e8;
+  color: #a1320f;
+}
+.controls button:first-child {
+  background: #282625;
+  color: white;
+}
+#thread > * {
+  flex-shrink: 0;
+}
+#thread details {
+  font-size: 12px;
+}
+@media (max-width: 800px) {
+  #voicePanel {
+    margin: 6px 12px;
+    font-size: 12px;
+  }
+  #talk {
+    padding: 8px 10px;
+  }
+  .mascot svg {
+    height: 46px;
+  }
+  #welcome h1 {
+    margin: 8px 0;
+  }
+  #welcome p {
+    margin-bottom: 12px;
+  }
+}

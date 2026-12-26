@@ -17,7 +17,7 @@ npm start
 
 Open http://localhost:3000. A guest starts vegetarian in Bengaluru with a ₹500 limit. Set your preferences before ordering. Sign in or create an account to return to saved orders. Creating an account copies the guest preferences only. Changing the profile clears the cart and pending approval.
 
-Try “something spicy under ₹300 in 30 minutes, no peanuts”. Review the tool trace. Try “make it two” or “swap it for something less spicy”. A hard budget may prevent increasing quantity. Type “yes” to order, “track order” for status or “cancel order” during the first 30 seconds. Order updates also stream automatically. “My usual” tries the first item of the most recent non-cancelled order. Voice dictation and spoken responses depend on browser speech support. Limited Hinglish includes “ek”, “do”, “teekha” and “haan”.
+Try “something spicy under ₹300 in 30 minutes, no peanuts”. Review the tool trace. Try “make it two” or “swap it for something less spicy”. A hard budget may prevent increasing quantity. Type “yes” to order, “track order” for status or “cancel order” during the first 30 seconds. Order updates also stream automatically. “My usual” tries the first item of the most recent non-cancelled order. Tap Talk to Genie, allow microphone access, and speak after the greeting. Each final transcript sends automatically. Genie reads the preview, then listens for a separate yes, no, or edit. End voice stops listening. Browser speech services may process audio remotely. If unavailable, use text, the preview buttons and Read aloud. The app only sends text to its commerce server. Limited Hinglish includes “ek”, “do”, “teekha” and “haan”.
 
 ## Test token and MCP Inspector
 
@@ -79,3 +79,4 @@ See [architecture and limitations](ARCHITECTURE.md).
 Twiggy Genie builds a food order from chat, respects saved diet, allergy and budget limits, and asks before checkout.  
 Node and eight authenticated MCP tools power the web chat, voice input, live cart and order tracking.
 Next I’d improve language coverage and suggest safe alternatives when a city lacks the requested dish.
+

@@ -1,3 +1,4 @@
+import { conversation } from "./voice.js";
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls = "") => {
   const e = document.createElement(tag);
@@ -7,8 +8,26 @@ const el = (tag, text, cls = "") => {
 };
 let profile,
   token = localStorage.token,
-  busy = false,
-  spoken = false;
+  busy = false;
+let controls;
+const voice = conversation(
+  window,
+  (active, text) => {
+    $("voiceStatus").textContent = text;
+    $("talk").textContent = active ? "End voice" : "Talk to Genie";
+    $("talk").setAttribute("aria-pressed", String(active));
+    $("voice").setAttribute("aria-pressed", String(active));
+    $("voice").setAttribute(
+      "aria-label",
+      active ? "End voice" : "Start voice order",
+    );
+  },
+  (message) => send(message, true),
+);
+function interrupt() {
+  if (voice.active) voice.stop();
+  controls?.remove();
+}
 async function api(path, body, method = body ? "POST" : "GET") {
   const res = await fetch("/api/" + path, {
     method,
@@ -80,6 +99,7 @@ async function refresh() {
     for (const i of cart.items) {
       const change = async (delta) => {
         if (busy) return;
+        interrupt();
         try {
           await api("tools/add_to_cart", {
             dish_id: i.id,
@@ -117,8 +137,10 @@ async function lines(res, fn) {
     parts.forEach(fn);
   }
 }
-async function send(message) {
+async function send(message, fromVoice = false) {
   if (busy || !message.trim()) return;
+  if (!fromVoice) interrupt();
+  controls?.remove();
   if (
     /^(yes|haan|ha|yes please)[.!?]*$/i.test(message.trim()) &&
     !$("welcome").hidden
@@ -128,32 +150,60 @@ async function send(message) {
   $("send").disabled = true;
   $("ask").value = "";
   append(el("div", message, "bubble mine"));
-  let reply;
+  let reply, trace;
+  const thinking = append(el("div", "Let me check…", "bubble"));
   try {
     await lines(await api("chat", { message }), (line) => {
       const e = JSON.parse(line);
       if (e.tool) {
-        const d = append(el("details", ""));
-        d.append(
-          el("summary", "↳ " + e.tool.replaceAll("_", " ")),
-          el("code", JSON.stringify(e.args)),
+        if (!trace) {
+          trace = el("details", "");
+          trace.append(el("summary", "View Genie’s steps"));
+          thinking.before(trace);
+        }
+        trace.append(
+          el(
+            "div",
+            "↳ " + e.tool.replaceAll("_", " ") + " " + JSON.stringify(e.args),
+          ),
         );
         return;
       }
-      reply ??= append(el("div", "", "bubble"));
+      if (!reply) {
+        reply = thinking;
+        reply.textContent = "";
+      }
       reply.textContent += e.token;
       $("thread").scrollTop = $("thread").scrollHeight;
     });
-    if (spoken && window.speechSynthesis)
-      speechSynthesis.speak(new SpeechSynthesisUtterance(reply.textContent));
+    if (!reply) throw Error("No response. Please try again.");
+    const answer = reply.textContent.trim();
+    const preview = /Say yes/i.test(answer);
+    controls = append(el("div", "", "controls"));
+    if (preview)
+      controls.append(
+        action(
+          answer.includes("review again")
+            ? "Yes, review again"
+            : "Yes, place order",
+          () => send("yes"),
+        ),
+        action("No, keep cart", () => send("no")),
+      );
+    if (window.speechSynthesis)
+      controls.append(action("Read aloud", () => voice.replay(answer)));
+    $("thread").scrollTop = $("thread").scrollHeight;
     await refresh();
+    if (fromVoice) voice.reply(answer, preview || answer.endsWith("?"));
   } catch (e) {
+    if (!reply) thinking.remove();
+    interrupt();
     append(el("div", e.message, "bubble"));
   } finally {
-    spoken = false;
     busy = false;
     $("send").disabled = false;
-    $("ask").focus();
+    if (!fromVoice && !window.matchMedia("(pointer: coarse)").matches)
+      $("ask").focus();
   }
 }
 $("composer").onsubmit = (e) => {
@@ -165,25 +215,30 @@ document
   .forEach((b) => (b.onclick = () => send(b.dataset.msg)));
 $("fresh").onclick = async () => {
   if (!busy) {
+    interrupt();
     await api("reset", {});
     $("thread").replaceChildren($("welcome"));
     $("welcome").hidden = false;
   }
 };
-const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-$("voice").hidden = !Speech;
-$("voice").onclick = () => {
-  const mic = new Speech();
-  mic.lang = "en-IN";
-  mic.onresult = (e) => {
-    spoken = true;
-    $("ask").value = e.results[0][0].transcript;
-    $("ask").focus();
-  };
-  mic.onend = () => ($("ask").placeholder = "Ask Genie for food…");
-  mic.start();
-  $("ask").placeholder = "Listening…";
+$("talk").onclick = $("voice").onclick = () => {
+  if (voice.active) return voice.stop();
+  if (busy || !profile)
+    return ($("voiceStatus").textContent =
+      "Please wait for Genie to finish loading.");
+  voice.start(
+    $("welcome").hidden ? "" : "Hi, I’m Genie. What would you like to order?",
+  );
 };
+$("ask").oninput = () => {
+  if (voice.active) voice.stop();
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && voice.active) voice.stop();
+});
+window.addEventListener("pagehide", () => {
+  if (voice.active) voice.stop();
+});
 for (const a of [
   "peanut",
   "tree_nut",
@@ -202,6 +257,7 @@ for (const a of [
   $("allergies").append(l);
 }
 function openForm(settings) {
+  if (voice.active) voice.stop();
   $("error").textContent = "";
   $("settings").hidden = !settings;
   $("login").hidden = settings;

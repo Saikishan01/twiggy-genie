@@ -46,6 +46,8 @@ export function respond(u, input, emit) {
   }
   u.pending = null;
   u.preview = null;
+  if (/^(hi|hello|hey|namaste|help|what can you do)( genie)?$/.test(t))
+    return "Hi, I’m Genie! I can find food, change your cart and track a demo order. Try “something spicy under 300 rupees”. What would you like?";
   if (/^(no|stop|nah|nahi)$/.test(t))
     return "Okay, I’ll leave the cart as it is.";
   if (/cancel.*order|track|status|where.*order/.test(t))
