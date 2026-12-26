@@ -1,0 +1,36 @@
+name: Twiggy live checks
+
+on:
+  workflow_dispatch:
+  schedule:
+    # UTC. Avoid the top of the hour and leave room for scheduler delays.
+    - cron: "3-59/6 * 26-31 12 *"
+    - cron: "3-59/6 * * 1 *"
+
+permissions: {}
+
+jobs:
+  smoke:
+    if: github.repository == 'Saikishan01/twiggy-genie' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      BASE: https://twiggy-genie-saikishan01.onrender.com
+    steps:
+      - name: Test the public health endpoint and MCP authentication
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == schedule && $(date -u +%Y%m%d) -gt 20270131 ]]; then
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            if curl -fsS --connect-timeout 10 --max-time 55 "$BASE/health" | jq -e '.ok == true' >/dev/null &&
+               [[ $(curl -sS --connect-timeout 10 --max-time 12 -o auth.json -w '%{http_code}' "$BASE/mcp") == 401 ]] &&
+               jq -e '.error == "Bearer token required"' auth.json >/dev/null; then
+              echo "Live health check passed. MCP rejected anonymous access."
+              exit 0
+            fi
+            echo "::warning::Live check attempt $attempt failed"
+            if [[ $attempt -lt 3 ]]; then sleep 10; fi
+          done
+          exit 1
